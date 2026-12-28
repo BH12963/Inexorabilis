@@ -19,8 +19,11 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
+UNAME_S     := $(shell uname -s)
 CC          := gcc
 WIN_CC      := $(shell command -v x86_64-w64-mingw32-gcc-posix 2>/dev/null || echo x86_64-w64-mingw32-gcc)
+MAC_X64_CC  := $(shell command -v o64-clang 2>/dev/null || echo clang)
+MAC_ARM_CC  := $(shell command -v oa64-clang 2>/dev/null || echo clang)
 SRC         := Inexorabilis.c
 NET         := net.bin
 EXE         := Inexorabilis
@@ -28,8 +31,17 @@ EXE         := Inexorabilis
 CFLAGS_COMMON := -std=c17 -Wall -Wextra -Wshadow -Wformat=2 -pthread -DNET_FILE='"$(NET)"'
 LDFLAGS       := -pthread -lm
 WIN_LDFLAGS   := -static -Wl,-Bstatic -lpthread -Wl,-Bdynamic -lm
+MAC_LDFLAGS   := -pthread -lm
 
-.PHONY: all release portable avx2 popcnt linux win-avx2 win-popcnt win dist debug bench clean
+ifeq ($(UNAME_S),Darwin)
+    HAS_MAC_CC := 1
+else ifneq ($(shell command -v o64-clang 2>/dev/null),)
+    HAS_MAC_CC := 1
+else
+    HAS_MAC_CC := 0
+endif
+
+.PHONY: all release portable avx2 popcnt linux win-avx2 win-popcnt win mac-arm64 mac-avx2 mac dist debug bench clean
 
 all: release
 
@@ -55,7 +67,24 @@ win-popcnt: $(SRC) $(NET)
 
 win: win-avx2 win-popcnt
 
+mac-arm64: $(SRC) $(NET)
+	$(MAC_ARM_CC) $(CFLAGS_COMMON) -O3 -arch arm64 -flto $(SRC) -o $(EXE)-mac-arm64 $(MAC_LDFLAGS)
+	strip $(EXE)-mac-arm64
+
+mac-avx2: $(SRC) $(NET)
+	$(MAC_X64_CC) $(CFLAGS_COMMON) -O3 -arch x86_64 -march=x86-64-v3 -flto $(SRC) -o $(EXE)-mac-avx2 $(MAC_LDFLAGS)
+	strip $(EXE)-mac-avx2
+
+mac: mac-arm64 mac-avx2
+
+ifeq ($(UNAME_S),Darwin)
+dist: mac
+else ifeq ($(HAS_MAC_CC),1)
+dist: linux win mac
+else
 dist: linux win
+	@echo "Note: skipped mac targets (run 'make mac' on macOS or install osxcross)."
+endif
 
 debug: $(SRC) $(NET)
 	$(CC) $(CFLAGS_COMMON) -O1 -g -fsanitize=address,undefined $(SRC) -o $(EXE) $(LDFLAGS)
@@ -64,4 +93,4 @@ bench: release
 	./$(EXE) bench
 
 clean:
-	rm -f $(EXE) $(EXE).exe $(EXE)-avx2 $(EXE)-avx2.exe $(EXE)-popcnt $(EXE)-popcnt.exe
+	rm -f $(EXE) $(EXE).exe $(EXE)-avx2 $(EXE)-avx2.exe $(EXE)-popcnt $(EXE)-popcnt.exe $(EXE)-mac-arm64 $(EXE)-mac-avx2
